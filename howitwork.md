@@ -1,5 +1,7 @@
 # How NekoRender works
 
+yup, what did you expect? a cat can't just `glGetString` its way to GL 4.5. :3
+
 NekoRender makes applications that request an OpenGL 4.5 Core context run on
 GPUs whose real ceiling is OpenGL 3.3 Core / GLSL 3.30 (specifically an Intel
 HD Graphics 3000 on Debian 13 with Mesa 25 crocus). It is a **translation
