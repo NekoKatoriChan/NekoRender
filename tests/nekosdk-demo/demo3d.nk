@@ -1,0 +1,25 @@
+#!title NekoRender x NekoSDK demo
+#!runtime linux3d
+#!window 640 360
+
+# Minimal NekoSDK scene3d (OpenGL 3.3 Core) program used to verify that
+# NekoSDK's --linux3d builds run under the NekoRender launcher/shim.
+# Build:  nekosdk demo3d.nk --linux3d -o demo3d
+# Run:    neko run --profile performance --backend opengl -- ./demo3d
+#         neko run --profile extreme --backend gl45 -- ./demo3d
+# Shot:   ./demo3d --screenshot demo3d.png
+
+give spin=0
+
+gameloop start
+    expr spin = ($spin + 3) % 360
+    n3begin
+    n3camera 0 230 -560  0 70 0
+    n3light 320 640 -420
+    n3box floor 0 -60 0 900 10 900 0 0 0 0x2a2438
+    n3box cube 0 60 0 140 140 140 $spin 35 12 0xff7a9c
+    n3crystal gem 0 250 0 70 110 70 0 $spin 0 0x7ad8ff
+    n3box pillar-left -230 80 -60 50 280 50 0 0 0 0xd8d0e8
+    n3box pillar-right 230 80 -60 50 280 50 0 0 0 0xd8d0e8
+    n3fps 60
+gameloop end

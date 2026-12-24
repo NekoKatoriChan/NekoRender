@@ -1,0 +1,14 @@
+nekorender (0.1.0) trixie; urgency=medium
+
+  * Initial release for Debian 13 (trixie) on Intel HD Graphics 3000.
+  * libneko_gl45.so: GL 4.5 -> 3.3 context downgrade with fallback chain,
+    version/GLSL/extension spoofing, GLSL 450 -> 330 source rewrite with
+    layout(binding) remapping, DSA/clear-texture emulation, explicit
+    rejection of compute/tessellation/SSBO/image features.
+  * neko launcher: profiles (performance/extreme/workstation), backends
+    (opengl/native, gl45, wine-opengl, d3d12 via lavapipe), doctor,
+    profiles, shader-cache clean, rollback, version.
+  * Packaging installs into /opt/nekosdk only; optional /usr/local/bin/neko
+    symlink is created by postinst and removed by prerm.
+
+ -- Neko Katori <nekokatori@users.noreply.github.com>  Wed, 23 Dec 2026 12:00:00 +0700

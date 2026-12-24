@@ -1,0 +1,16 @@
+#!/bin/sh
+# NekoRender prerm: remove only the /usr/local/bin/neko symlink we created.
+set -e
+
+LINK=/usr/local/bin/neko
+TARGET=/opt/nekosdk/bin/neko
+
+case "$1" in
+    remove|deconfigure)
+        if [ -L "$LINK" ] && [ "$(readlink "$LINK")" = "$TARGET" ]; then
+            rm -f "$LINK"
+        fi
+        ;;
+esac
+
+exit 0

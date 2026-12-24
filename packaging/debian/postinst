@@ -1,0 +1,23 @@
+#!/bin/sh
+# NekoRender postinst: optionally link `neko` into /usr/local/bin.
+# Nothing under /usr/lib, /etc/ld.so.conf.d or sysctl is touched.
+set -e
+
+LINK=/usr/local/bin/neko
+TARGET=/opt/nekosdk/bin/neko
+
+if [ "$1" = "configure" ]; then
+    if [ -d /usr/local/bin ] && [ -w /usr/local/bin ]; then
+        if [ -L "$LINK" ]; then
+            ln -sfn "$TARGET" "$LINK"
+        elif [ ! -e "$LINK" ]; then
+            ln -s "$TARGET" "$LINK"
+        else
+            echo "nekorender: $LINK exists and is not a symlink; leaving it alone." >&2
+            echo "nekorender: run /opt/nekosdk/bin/neko directly or add it to PATH." >&2
+        fi
+    fi
+    echo "nekorender: installed under /opt/nekosdk (use: neko doctor)" >&2
+fi
+
+exit 0

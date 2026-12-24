@@ -1,0 +1,11 @@
+/build/
+/dist/
+*.deb
+*.o
+*.so
+*.so.*
+*.log
+*.png
+*.ppm
+__pycache__/
+.DS_Store

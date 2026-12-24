@@ -1,0 +1,32 @@
+Source: nekorender
+Section: graphics
+Priority: optional
+Maintainer: Neko Katori <nekokatori@users.noreply.github.com>
+Build-Depends: gcc, golang-go (>= 1.21), dpkg-dev, libgl-dev, libx11-dev
+Standards-Version: 4.7.0
+Rules-Requires-Root: no
+Homepage: https://github.com/NekoKatoriChan/NekoRender
+
+Package: nekorender
+Architecture: amd64
+Depends: libc6 (>= 2.34), libgl1, libx11-6, libglx0
+Recommends: mesa-utils
+Suggests: wine, mesa-vulkan-drivers
+Installed-Size: @INSTALLED_SIZE@
+Description: OpenGL 4.5 subset -> 3.3 translation shim and launcher for Intel HD 3000
+ NekoRender lets applications that ask for an OpenGL 4.5 Core context run on
+ Debian 13 (trixie) with an Intel HD Graphics 3000 (Sandy Bridge, Mesa crocus,
+ real ceiling GL 3.3 Core / GLSL 3.30). It provides:
+ .
+  * libneko_gl45.so - an LD_PRELOAD shim that downgrades GLX context creation
+    to 3.3, reports a consistent 4.5 version/extension surface, rewrites GLSL
+    450 to 330 at shader-source time, and emulates a subset of direct state
+    access (buffers, textures, VAOs, framebuffers, samplers, clear texture).
+    Compute shaders, tessellation, SSBOs and image types are rejected with a
+    clear "#error NekoRender: ..." message instead of being faked.
+  * neko - a static Go launcher with isolated profiles (performance, extreme,
+    workstation), backends (native/opengl, gl45, wine-opengl, d3d12) and
+    commands to inspect the machine, manage the shader cache and roll back.
+ .
+ Nothing is installed into /usr/lib or the system Mesa/loader configuration;
+ removing the package (or using "neko rollback") restores stock behaviour.

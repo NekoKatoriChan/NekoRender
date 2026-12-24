@@ -1,0 +1,42 @@
+#!title NekoFPS
+#!runtime linux3d
+#!window 640 360
+
+# NekoFPS — deterministic NekoSDK scene3d workload used to exercise the
+# NekoRender GL 3.3 / GL 4.5 translation stack with a real .nk scene.
+#
+# Build:  ../NekoSDK/nekosdk tools/nekofps/nekofps.nk --linux3d -o build/tools/nekofps
+# Run:    build/bin/neko run --profile performance --backend gl45 -- build/tools/nekofps
+# Shot:   build/bin/neko run --backend gl45 -- build/tools/nekofps --screenshot out.png
+#
+# The animation is driven only by frame count so headless screenshots are
+# deterministic and identical between native GL 3.3 and the gl45 shim.
+
+give spin=0
+give bob=0
+give sway=0
+
+gameloop start
+    expr spin = ($spin + 2) % 360
+    expr sway = ($sway + 1) % 360
+    expr bob = ($sway * 2) % 120
+    n3begin
+    n3camera 0 210 -620  0 80 0
+    n3light 360 700 -460
+    n3shadows 1
+    n3box floor 0 -65 0 1100 10 1100 0 0 0 0x1d1a2e
+    n3box dais 0 -40 0 420 20 420 0 0 0 0x2a2438
+    n3box pillar-l -300 70 -80 46 260 46 0 0 0 0xc9c0dd
+    n3box pillar-r 300 70 -80 46 260 46 0 0 0 0xc9c0dd
+    n3box pillar-b 0 70 300 46 260 46 0 0 0 0xb4a9cc
+    n3torus ring 0 170 0 150 150 44 $spin $spin 0 0x7ad8ff
+    n3crystal gem 0 250 0 66 104 66 0 $spin 0 0xff7a9c
+    n3sphere orb -170 90 -110 44 44 44 0 $sway 0 0xffd166
+    n3sphere orb2 170 90 -110 44 44 44 $sway 0 0 0x8bf58f
+    n3cylinder cap 0 250 0 96 18 96 0 0 0 0xe8e2ff
+    n3link strut -300 260 -80 0 260 0 10 0x9a8fb8
+    n3link strut2 300 260 -80 0 260 0 10 0x9a8fb8
+    n3text hud "NEKOFPS" 0 332 0 40 0 0 0xffffff
+    n3text hud2 "NKSCENE3D" 0 294 0 18 0 0 0x9fdcff
+    n3fps 0
+gameloop end

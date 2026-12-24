@@ -1,0 +1,4 @@
+option('lto', type: 'boolean', value: false,
+  description: 'Enable link-time optimization (measure with tools/bench first)')
+option('pgo', type: 'combo', choices: ['none', 'generate', 'use'], value: 'none',
+  description: 'Profile-guided optimization stage (generate/use)')

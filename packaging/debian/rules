@@ -1,0 +1,49 @@
+#!/usr/bin/make -f
+# Debian 13 (trixie) packaging rules for nekorender.
+# Works with `dpkg-buildpackage -b -us -uc` (no debhelper required) and is
+# mirrored by packaging/build-deb.sh which needs no root and no dpkg-dev.
+
+ROOT := $(CURDIR)
+PKG := nekorender
+PREFIX := /opt/nekosdk
+STAGE := debian/$(PKG)
+
+export SOURCE_DATE_EPOCH ?= 1766400000
+export CFLAGS
+export PREFIX
+
+build:
+	./build.sh build
+
+binary: build
+	rm -rf $(STAGE)
+	mkdir -p $(STAGE)$(PREFIX)/lib/neko $(STAGE)$(PREFIX)/bin \
+		$(STAGE)$(PREFIX)/share/neko/profiles \
+		$(STAGE)$(PREFIX)/share/doc/nekorender \
+		$(STAGE)$(PREFIX)/include/neko_gl45 \
+		$(STAGE)/DEBIAN
+	install -m 0644 build/lib/libneko_gl45.so.0.1.0 $(STAGE)$(PREFIX)/lib/
+	ln -sf libneko_gl45.so.0.1.0 $(STAGE)$(PREFIX)/lib/libneko_gl45.so.0
+	ln -sf libneko_gl45.so.0 $(STAGE)$(PREFIX)/lib/libneko_gl45.so
+	install -m 0755 build/tools/bench_gl $(STAGE)$(PREFIX)/lib/neko/bench_gl
+	install -m 0755 build/bin/neko $(STAGE)$(PREFIX)/bin/
+	install -m 0644 data/profiles/*.ini $(STAGE)$(PREFIX)/share/neko/profiles/
+	install -m 0644 include/neko_gl45/neko_gl45.h $(STAGE)$(PREFIX)/include/neko_gl45/
+	install -m 0644 docs/*.md $(STAGE)$(PREFIX)/share/doc/nekorender/
+	install -m 0644 LICENSE $(STAGE)$(PREFIX)/share/doc/nekorender/
+	install -m 0644 howitwork.md $(STAGE)$(PREFIX)/share/doc/nekorender/
+	install -m 0644 packaging/debian/copyright $(STAGE)$(PREFIX)/share/doc/nekorender/
+	awk -v ver=$$(sed -n 's/^nekorender (\([^)]*\)).*/\1/p' packaging/debian/changelog | head -1) \
+		-v maint="$$(sed -n 's/^Maintainer: //p' packaging/debian/control | head -1)" \
+		-v size=$$(du -sk --exclude=DEBIAN $(STAGE) | cut -f1) \
+		'/^Package:/ { on = 1; print; print "Version: " ver; print "Maintainer: " maint; next } \
+		 on { gsub(/@INSTALLED_SIZE@/, size); print }' packaging/debian/control > $(STAGE)/DEBIAN/control
+	install -m 0755 packaging/debian/postinst $(STAGE)/DEBIAN/postinst
+	install -m 0755 packaging/debian/prerm $(STAGE)/DEBIAN/prerm
+	cd $(STAGE) && find opt -type f ! -path '*/DEBIAN/*' -exec md5sum {} + > DEBIAN/md5sums
+	dpkg-deb --root-owner-group -Zxz -z9 --build $(STAGE) ../$(PKG)_$(shell dpkg-parsechangelog -SVersion 2>/dev/null || echo 0.1.0)_amd64.deb
+
+clean:
+	rm -rf build $(STAGE) debian/.debhelper debian/files
+
+.PHONY: build binary clean
