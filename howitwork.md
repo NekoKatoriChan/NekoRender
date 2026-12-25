@@ -1,286 +1,647 @@
-# How NekoRender works
+# how the cat works
 
-yup, what did you expect? a cat can't just `glGetString` its way to GL 4.5. :3
+So, you decided to dissect the cat.
 
-NekoRender makes applications that request an OpenGL 4.5 Core context run on
-GPUs whose real ceiling is OpenGL 3.3 Core / GLSL 3.30 (specifically an Intel
-HD Graphics 3000 on Debian 13 with Mesa 25 crocus). It is a **translation
-layer**, not an emulator and not a full GL 4.5 implementation.
+NekoRender makes applications asking for OpenGL 4.5 run on ancient GPUs whose actual ceiling is OpenGL 3.3 Core / GLSL 330.
 
-There are two main pieces:
+The primary victim is an Intel HD Graphics 3000 running Debian 13 with Mesa 25 crocus.
 
-1. `libneko_gl45.so` — an `LD_PRELOAD` shim loaded into the target process.
-2. `neko` — a static Go launcher that picks profiles/backends, sets an
-   isolated environment, and finds the shim.
+It's a translation layer. Not an emulator. Not a new GPU.
 
-Everything is optional at the system level: no system Mesa, loader or kernel
-configuration is modified.
+The cat has two organs:
+
+- `libneko_gl45.so` — a C shim that sneaks into applications through `LD_PRELOAD`.
+- `neko` — a static Go launcher that prepares the environment before releasing the cat.
+
+No system Mesa, loader or kernel configuration is modified.
+
+The cat lives in its own cardboard box.
 
 ---
 
-## 1. High-level flow
+## 1. cat anatomy
 
 ```
-user
+human
  └─ neko run [--profile P] [--backend B] -- app [args]
-      ├─ load profile (built-in + share/neko/profiles/P.ini)
-      ├─ choose backend (auto / opengl / gl45 / llvmpipe / wine-opengl / d3d12)
-      ├─ build isolated env:
-      │    LD_PRELOAD=<libneko_gl45.so>         (gl45 backend only)
-      │    NEKO_GL45_*                          (verbose/spoof)
-      │    MESA_SHADER_CACHE_DIR / __GL_SHADER_DISK_CACHE_PATH
-      │    MESA_GLTHREAD / vblank_mode
-      │    LIBGL_ALWAYS_SOFTWARE=1              (llvmpipe only)
-      │    WINEPREFIX / VK_ICD_FILENAMES        (wine backends only)
-      └─ exec(app) with that environment
-           └─ app → GLX/GL calls
-                └─ libneko_gl45.so interposes
-                     ├─ context creation downgraded 4.5 → 3.3
-                     ├─ version/GLSL/extension strings spoofed when needed
-                     ├─ GLSL source rewritten 450 → 330
-                     ├─ DSA/4.2–4.5 entry points dispatched
-                     └─ unsupported features rejected with explicit errors
+      ├─ sniff the profile
+      ├─ choose a backend
+      ├─ prepare the cardboard box
+      │    LD_PRELOAD
+      │    NEKO_GL45_*
+      │    MESA_SHADER_CACHE_DIR
+      │    __GL_SHADER_DISK_CACHE_PATH
+      │    MESA_GLTHREAD
+      │    vblank_mode
+      │    LIBGL_ALWAYS_SOFTWARE
+      │    WINEPREFIX
+      │    VK_ICD_FILENAMES
+      └─ exec(app)
+           └─ GLX/GL calls
+                └─ libneko_gl45.so (if enabled)
+                     ├─ downgrade context
+                     ├─ disguise version strings
+                     ├─ translate shaders
+                     ├─ dispatch API calls
+                     └─ hiss at unsupported features
 ```
 
-`neko rollback -- app` runs the inverse for a single process: it strips the
-shim from `LD_PRELOAD` and removes all NekoRender environment variables.
+Environment variables are selected according to the backend and profile. Not everything is enabled at once.
+
+Want the cat out?
+
+```sh
+neko rollback -- app
+```
+
+This removes the shim and NekoRender environment variables for that process.
 
 ---
 
-## 2. Loading and symbol interposition (`src/shim/shim.c`)
+## 2. sneaking into applications
 
-The shim is a normal shared library loaded with `LD_PRELOAD`. Real driver
-functions are never lost: they are resolved once through `dlsym(RTLD_NEXT)` /
-the original `glXGetProcAddress` and cached in real function pointers.
+`src/shim/shim.c`
 
-What gets interposed:
+The cat enters through `LD_PRELOAD`.
 
-- `glXGetProcAddress` / `glXGetProcAddressARB`: for every name requested by
-  the app, the shim returns either its own wrapper (for translated/emulated
-  entry points) or the real driver pointer.
-- `glXCreateContextAttribsARB` (and `glXCreateContextAttribs` if present):
-  context creation is downgraded when the app asks for a version above 3.3.
-- Direct exported GL functions that need rewriting: `glGetString`,
-  `glGetStringi`, `glGetIntegerv`, `glShaderSource`, `glAttachShader`,
-  `glLinkProgram`, `glDeleteShader`, `glDeleteProgram`.
-- `dlsym`: a scoped bridge for libraries that bypass `LD_PRELOAD` and look up
-  GL/GLX symbols at runtime (libepoxy, Wine's `winex11`/`opengl32`). Lookups
-  from those callers are routed to the shim's exported symbols, other callers
-  pass through to the real `dlsym`. It resolves `RTLD_NEXT` relative to the
-  original caller object using `dl_iterate_phdr`, not relative to the shim.
-- Steam's `gameoverlayrenderer.so` compatibility: when Steam places the
-  overlay after the shim in `LD_PRELOAD`, the shim resolves `RTLD_NEXT`
-  correctly for the overlay and triggers the overlay's lazy resolver once
-  (via an in-memory GNU-hash symbol lookup) so the overlay's `close`/`read`
-  wrappers work and the Steam Linux Runtime entry point does not hang.
+Real driver functions are resolved using `dlsym(RTLD_NEXT)` or the original `glXGetProcAddress`, then cached.
 
-`NEKO_GL45_DISABLE=1` makes the shim passive: all hooks forward to the real
-functions, no spoofing or translation happens.
+The cat intercepts:
 
----
+- `glXGetProcAddress` / `glXGetProcAddressARB` — redirects supported functions to its own wrappers.
+- `glXCreateContextAttribsARB` / `glXCreateContextAttribs` — handles context creation.
+- `glGetString`, `glGetStringi`, `glGetIntegerv` — handles version and capability queries.
+- `glShaderSource` — feeds shaders to the translator.
+- `glAttachShader`, `glLinkProgram` — tracks and applies shader bindings.
+- `glDeleteShader`, `glDeleteProgram` — cleans up after itself. Occasionally a civilized cat.
 
-## 3. Context downgrade and spoof gating
+### cats that refuse to use the front door
 
-When `glXCreateContextAttribsARB` is called, the shim reads the requested
-version and profile from the attribute list:
+Some libraries resolve OpenGL symbols directly through `dlsym`, bypassing ordinary symbol interposition.
 
-- If the app requests ≤ 3.3, the request is passed through untouched. Nothing
-  is spoofed unless `NEKO_GL45_FORCE_SPOOF=1`.
-- If the app requests > 3.3, the shim tries a fallback chain:
-  requested → 3.3 Core → 3.3 compatibility → 3.2 Core → legacy attributes.
-  Every attempt is logged when `NEKO_GL45_VERBOSE=1`.
+Looking at you, libepoxy and Wine.
 
-When a downgrade succeeds, the shim records that a high context was requested
-(`g_spoof = 1`). The spoof only applies in that case (or with
-`NEKO_GL45_FORCE_SPOOF=1`), so a normal 3.3 application sees the real driver
-strings and is unaffected.
+NekoRender provides a scoped `dlsym` bridge for these callers. Other symbol lookups pass through normally.
 
-### Spoofed strings and queries
+`RTLD_NEXT` resolution uses `dl_iterate_phdr` to identify the original caller rather than treating the shim as the caller.
 
-When spoofing is active:
+### Steam enters the cardboard box
 
-- `GL_VERSION` → `4.5 (Core Profile) NekoRender (GL 3.3 translated)`
-- `GL_SHADING_LANGUAGE_VERSION` → `4.50`
-- `GL_MAJOR_VERSION` / `GL_MINOR_VERSION` → `4` / `5`
-- `GL_EXTENSIONS` (both `glGetString` and `glGetStringi` + `GL_NUM_EXTENSIONS`)
-  = real driver list + emulated extensions (`GL_ARB_direct_state_access`,
-  `GL_ARB_texture_storage`, `GL_ARB_clear_texture`), deduplicated and
-  consistent across both query paths.
-- The three atomic-counter limits (fragment/combined buffers, bindings) report
-  8 so wined3d keeps `ARB_shader_atomic_counters` and selects shader model 5.
-  The real driver has no atomic counters; NekoRender only spoofs the limits
-  for D3D11 feature-level selection.
+Steam's `gameoverlayrenderer.so` can appear after the shim in `LD_PRELOAD`.
 
-`GL_RENDERER` / `GL_VENDOR` are never changed: they still report the real
-Mesa/Intel strings.
+The cat handles its `RTLD_NEXT` lookups and triggers the overlay's lazy resolver using an in-memory GNU-hash symbol lookup.
+
+This keeps the overlay's `close` and `read` wrappers functional and avoids hanging the Steam Linux Runtime entry point.
+
+### sleepy cat mode
+
+```sh
+NEKO_GL45_DISABLE=1
+```
+
+The shim becomes passive. Everything forwards to the real driver without translation or spoofing.
+
+The cat is present but refuses to work.
 
 ---
 
-## 4. GLSL translation (`src/shim/glsl.c`)
+## 3. pretending to be a younger GPU
 
-`glShaderSource` is the entry point. Shader sources are rewritten before they
-reach the driver:
+When an application requests a context through `glXCreateContextAttribsARB`, the cat examines the requested version and profile.
 
-1. **Comment blanking** — comments are blanked in a copy so keywords inside
-   comments do not trigger rewrites or rejection.
-2. **Unsupported-feature detection** — if the source uses compute shaders
-   (`layout(local_size_...)`), tessellation qualifiers, writable `buffer`
-   (SSBO) blocks, `image*` load/store types, `double`/`dvec`/`dmat`, or
-   `subroutine`, the shim injects an `#error NekoRender: ...` line with a
-   clear message. The driver then fails compilation loudly instead of
-   silently producing wrong output.
-3. **`#version` rewrite** — `#version 450` (and other >330 versions) is
-   rewritten to `#version 330 core`. `#version 330` and lower are left alone.
-4. **Read-only SSBO lowering** — read-only `buffer Block { ... }` blocks are
-   rewritten to `uniform` blocks with `std430`/`readonly`/`restrict` removed,
-   so simple read-only data blocks work on GL 3.3.
-5. **`layout(binding=N)` extraction** — bindings on samplers and uniform
-   blocks are removed from the source and recorded per shader; other
-   `layout(...)` qualifiers (`location`, etc.) are preserved.
-6. **4.x qualifier cleanup** — `precise`, `depth_*` qualifiers and
-   `gl_FragDepth` redeclarations are removed when translating >330 shaders
-   (GLSL 3.30 treats `gl_FragDepth` as built-in).
+Requests for OpenGL 3.3 or lower pass through normally.
 
-Shader and program lifetimes are tracked:
+For newer contexts, the cat tries:
 
-- `glAttachShader` copies the shader's recorded bindings into the program.
-- `glLinkProgram` links the program, then applies the recorded bindings with
-  `glUniform1i` for samplers/opaque uniforms and `glUniformBlockBinding` for
-  uniform blocks.
-- `glDeleteShader` / `glDeleteProgram` clean up the tracking entries.
+```
+requested context
+       ↓
+    3.3 Core
+       ↓
+3.3 Compatibility
+       ↓
+    3.2 Core
+       ↓
+ legacy attributes
+```
 
----
+When a downgrade succeeds, `g_spoof` becomes active.
 
-## 5. DSA and GL 4.2–4.5 entry points (`src/shim/dsa.c`)
+Ordinary OpenGL 3.3 applications continue seeing the real driver unless spoofing is explicitly forced.
 
-The Direct State Access subset is installed through the interposed
-`glXGetProcAddress` table. Dispatch is **native-first**:
+```sh
+NEKO_GL45_FORCE_SPOOF=1
+NEKO_GL45_VERBOSE=1
+```
 
-- If the installed driver exposes the real GL 4.5 entry point (Mesa 25 crocus
-  does, even inside a 3.3 Core context), the shim calls it directly.
-- Only when the real proc is unavailable does it fall back to classic GL 3.3
-  lowering: bind the object, call the 3.3 function, restore the previous
-  binding.
+The first makes the cat wear its disguise regardless.
 
-Covered areas:
+The second makes it meow about every attempt.
 
-- **Buffers**: create/storage/data/subdata, mapping (`glMapNamedBuffer*`,
-  `glUnmapNamedBuffer`, flush), queries, `glCopyNamedBufferSubData`,
-  `glClearBufferData`/`SubData`, `glBindBufferBase`/`Range` and multi-bind.
-- **Textures**: create, storage 1D/2D/3D/multisample, subimage upload,
-  parameters, queries, `glGetTextureImage`/`SubImage`,
-  `glBindTextureUnit`/`glBindTextures`, mipmap generation,
-  `glClearTexImage`/`SubImage`, `glCopyImageSubData`, `glTextureView`,
-  `glTextureBarrier`. Per-texture target tracking lets the fallback path bind
-  the right target.
-- **Vertex arrays**: create/delete, attrib formats, binding/divisor,
-  enable/disable, vertex buffers, element buffer.
-- **Framebuffers / renderbuffers**: create, named texture/renderbuffer
-  attachments, draw buffers, status check, clear, blit; shadow state for
-  `GL_FRAMEBUFFER_DEFAULT_*` parameters.
-- **Samplers**: create/delete, parameters, binding.
+### the disguise
 
-State tables are process-global. They assume a single context and are not
-thread-safe; this matches the target single-GPU desktop use case.
+| query | cat's answer |
+| --- | --- |
+| `GL_VERSION` | `4.5 (Core Profile) NekoRender (GL 3.3 translated)` |
+| `GL_SHADING_LANGUAGE_VERSION` | `4.50` |
+| `GL_MAJOR_VERSION` | `4` |
+| `GL_MINOR_VERSION` | `5` |
+| `GL_RENDERER` | Real renderer |
+| `GL_VENDOR` | Real vendor |
+
+Extension queries combine the real driver extensions with the emulated subset, including:
+
+- `GL_ARB_direct_state_access`
+- `GL_ARB_texture_storage`
+- `GL_ARB_clear_texture`
+
+The extension list is deduplicated and kept consistent across `glGetString`, `glGetStringi` and `GL_NUM_EXTENSIONS`.
+
+Atomic-counter limits report 8 for WineD3D feature-level selection.
+
+The actual GPU does not have atomic counters. The cat is convincing WineD3D to select shader model 5, not manufacturing silicon.
 
 ---
 
-## 6. Launcher (`tools/neko/`)
+## 4. feeding shaders to the cat
 
-`neko` is a pure-Go static binary (`CGO_ENABLED=0`). It locates the shim in
-`/opt/nekosdk/lib`, `~/.local/share/nekosdk/lib`, or the build tree
-(`NEKO_RENDER_PREFIX` overrides the search).
+`src/shim/glsl.c`
 
-Commands:
+Modern GLSL goes in. Older GLSL comes out.
 
-- `neko run [--profile P] [--backend B] [--dry-run] -- cmd`
-  Builds the environment for the selected profile/backend and `exec`s the
-  command. `--dry-run` prints the environment instead.
-- `neko bench` — runs `bench_gl` across profiles and resolutions, reporting
-  medians, 1% low, CPU submit time, shader/context cost, RSS and pixel
-  correctness in Markdown/JSON.
-- `neko doctor` — inspects OS, CPU flags, GPU, Mesa, Wine, lavapipe ICD and
-  shim lookup.
-- `neko profiles` — lists built-in and INI profiles.
-- `neko shader-cache clean` — wipes `~/.cache/nekorender/shaders`.
-- `neko rollback [-- cmd]` — constructs a clean environment without the shim
-  and NekoRender variables.
-- `neko wrap ...` / `neko VAR=VALUE ... %command%` — Steam/Proton wrapper
-  mode: applies profile + extra env, keeps caller `LD_PRELOAD` except the
-  shim, does not touch `WINEPREFIX`/Wine.
-- `neko version`.
+Hopefully.
 
-Profiles are merged from built-in defaults and
-`share/neko/profiles/<name>.ini` (or `NEKO_RENDER_PROFILES`). Each profile
-selects a backend and environment knobs such as `vblank_mode`,
-`mesa_glthread`, shader cache size, spoof, lp_threads and Wine renderer.
+```
+GLSL 450
+   ↓
+[ hungry cat ]
+   ↓
+GLSL 330
+```
 
-Backends:
+The translation happens inside `glShaderSource`, before the shader reaches the real driver.
 
-- `opengl` / `native`: plain native GL 3.3, no shim.
-- `gl45`: preloads `libneko_gl45.so`.
-- `llvmpipe`: sets `LIBGL_ALWAYS_SOFTWARE=1` for real Mesa software GL 4.5
-  (needed by Blender 4.x; slow, CPU-only).
-- `wine-opengl`: isolated `WINEPREFIX` under the user state directory, Wine
-  with wined3d/OpenGL; strips the shim.
-- `d3d12`: Wine + vkd3d + lavapipe (`VK_ICD_FILENAMES=.../lvp_icd.json`);
-  software-only compatibility, not for FPS.
-- `auto`: Blender executables → `llvmpipe`, otherwise the profile's backend.
+### step 1 — remove irrelevant cat noises
 
-Shader cache environment is isolated under `XDG_CACHE_HOME/nekorender/shaders`
-so NekoRender runs do not pollute the normal Mesa cache.
+Comments are blanked in a working copy so keywords inside comments don't accidentally trigger translation or rejection.
+
+### step 2 — sniff for indigestible food
+
+The cat checks for unsupported features:
+
+- Compute shaders.
+- Tessellation qualifiers.
+- Writable SSBOs.
+- Image load/store types.
+- Double-precision GLSL types.
+- Subroutines.
+
+When encountered, the translator injects:
+
+```glsl
+#error NekoRender: ...
+```
+
+The cat would rather complain than silently draw nonsense.
+
+### step 3 — make the shader older
+
+```glsl
+#version 450 core
+```
+
+becomes:
+
+```glsl
+#version 330 core
+```
+
+Versions already at 330 or below are left alone.
+
+### step 4 — questionable dietary choices
+
+Simple read-only SSBO blocks are lowered into uniform blocks.
+
+The translator removes qualifiers such as:
+
+```glsl
+std430
+readonly
+restrict
+```
+
+Writable SSBOs are not accepted.
+
+### step 5 — remember where things belong
+
+Modern shaders can contain explicit bindings:
+
+```glsl
+layout(binding = 2) uniform sampler2D tex;
+```
+
+The cat removes the binding qualifier and remembers the binding separately.
+
+Other supported layout qualifiers are preserved.
+
+After linking, the recorded bindings are restored using:
+
+```c
+glUniform1i(...);
+glUniformBlockBinding(...);
+```
+
+### step 6 — remove modern decorations
+
+When translating newer shaders, the cat cleans up unsupported qualifiers such as `precise`, `depth_*`, and redeclarations of `gl_FragDepth`.
+
+### shader lifetime
+
+```
+glShaderSource   → translate and remember
+glAttachShader   → associate bindings with program
+glLinkProgram    → link and restore bindings
+glDeleteShader   → forget shader
+glDeleteProgram  → forget program
+```
+
+Even cats need garbage collection.
 
 ---
 
-## 7. Tests
+## 5. teaching an old GPU new tricks
 
-Tests live in `tests/`, and the larger standalone sample lives in `gl45est/`:
+`src/shim/dsa.c`
 
-- `tests/run-tests.sh` — baseline native GL 3.3 check (no spoof without
-  shim), conformance test under the shim, `glxinfo` spoof checks, launcher
-  smoke (backends, dry-run env, rollback, wrapper mode), shader cache
-  isolation, `neko bench` smoke, optional `glxgears` and NekoSDK integration.
-- `tests/test_gl45.c` — C conformance test: context creation, version/spoof
-  checks, GLSL 450→330 translation with sampler/UBO bindings, DSA
-  buffer/texture/VAO/FBO draws and readback, subimage/copy/clear/view checks,
-  and explicit rejection checks for compute/tessellation/SSBO/image features.
-- `gl45est/` — 67-check hardware-only GL 4.5 sample/conformance program
-  (`gl45est/run.sh`), refuses software rasterizers.
-- `tests/wine-smoke.sh` — opt-in Wine boot/window smoke test.
-- `tests/nekosdk-integration.sh` — optional NekoSDK `--linux3d` integration.
+Direct State Access and selected GL 4.2–4.5 entry points are dispatched through the shim's function table.
 
-Tests require an X display (`DISPLAY`, default `:0`).
+The cat follows one principle:
+
+**If the driver can already do it, let the driver do it.**
+
+This is called native-first dispatch.
+
+```
+application requests modern GL function
+                 ↓
+       real function available?
+           /             \
+         yes              no
+          ↓                ↓
+    native call      GL 3.3 fallback
+                           ↓
+                    save old binding
+                    bind target object
+                    perform operation
+                    restore binding
+```
+
+Mesa crocus exposes some newer entry points even inside a 3.3 Core context.
+
+No reason to make the cat do unnecessary work.
+
+### buffers
+
+The cat handles buffer creation, storage, uploads, mapping, flushing, queries, copying, clearing and multi-bind operations.
+
+Some examples:
+
+- `glMapNamedBuffer*`
+- `glUnmapNamedBuffer`
+- `glCopyNamedBufferSubData`
+- `glClearBufferData`
+- `glClearBufferSubData`
+- `glBindBufferBase`
+- `glBindBufferRange`
+
+### textures
+
+Texture handling includes creation, storage, uploads, parameters, queries, readback, mipmaps, copying and clearing.
+
+Some examples:
+
+- `glGetTextureImage`
+- `glGetTextureSubImage`
+- `glBindTextureUnit`
+- `glBindTextures`
+- `glClearTexImage`
+- `glClearTexSubImage`
+- `glCopyImageSubData`
+- `glTextureView`
+- `glTextureBarrier`
+
+Texture targets are tracked so fallback operations know which target to bind.
+
+The cat remembers which bowl belongs to which texture.
+
+### vertex arrays
+
+Creation, deletion, attribute formats, bindings, divisors, vertex buffers, element buffers and attribute enable/disable operations.
+
+### framebuffers and renderbuffers
+
+Creation, named attachments, draw buffers, status queries, clearing and blitting.
+
+Shadow state is maintained for `GL_FRAMEBUFFER_DEFAULT_*` parameters.
+
+### samplers
+
+Creation, deletion, parameters and binding.
+
+### state management
+
+State tables are currently process-global and assume a single context.
+
+Thread safety?
+
+The cat has not evolved that far yet.
 
 ---
 
-## 8. Build, packaging, and rollback
+## 6. operating the cat
 
-- `./build.sh build` compiles the shim (GCC, `-march=sandybridge`,
-  `-mtune=sandybridge`, `-O3`, no `-ffast-math`), the test binaries,
-  `bench_gl`, and the Go launcher into `build/`. Optional `--lto`,
-  `--pgo-gen`, `--pgo-use` are opt-in (benchmarks show no clear win).
-- `meson.build` / `meson_options.txt` describe the same build for meson/ninja.
-- `install.sh` installs into a user prefix (`~/.local/share/nekosdk` +
-  `~/.local/bin/neko`), a custom `--prefix`, or `--system` (`/opt/nekosdk` +
-  `/usr/local/bin/neko`), and supports `--uninstall`.
-- `packaging/build-deb.sh` builds a reproducible `.deb`
-  (`dist/nekorender_0.1.0_amd64.deb`) without root; everything goes under
-  `/opt/nekosdk`, and `postinst`/`prerm` only manage the optional
-  `/usr/local/bin/neko` symlink.
-- Rollback: remove the package/prefix, run `neko rollback -- app`, run with
-  `--backend opengl`, or set `NEKO_GL45_DISABLE=1`. No system files are
-  touched.
+`tools/neko/`
+
+The launcher is written in Go and built with:
+
+```sh
+CGO_ENABLED=0
+```
+
+It searches for the shim in:
+
+```
+/opt/nekosdk/lib
+~/.local/share/nekosdk/lib
+the build tree
+```
+
+Or wherever `NEKO_RENDER_PREFIX` tells it to look.
+
+### cat commands
+
+| command | what happens |
+| --- | --- |
+| `neko run` | Prepare the environment and execute an application |
+| `neko bench` | Make the cat run around and measure it |
+| `neko doctor` | Check whether the cat is sick |
+| `neko profiles` | Inspect available catnip |
+| `neko shader-cache clean` | Clean the litter box |
+| `neko rollback` | Remove the cat from the process environment |
+| `neko wrap` | Put the cat inside another launcher |
+| `neko version` | Ask the cat its age |
+
+Use `--dry-run` to inspect the generated environment without executing the application.
+
+```sh
+neko run --backend gl45 --dry-run -- ./app
+```
+
+### Steam and Proton
+
+The launcher also supports wrapper mode:
+
+```sh
+neko wrap ...
+neko VAR=VALUE ... %command%
+```
+
+Wrapper mode applies profiles and extra environment variables while preserving unrelated preload libraries.
+
+It leaves Wine and `WINEPREFIX` alone.
+
+The cat knows when something isn't its business.
 
 ---
 
-## 9. Honest limits
+## 7. different flavours of catnip
 
-- Real GPU ceiling is GL 3.3 Core / GLSL 3.30; "4.5" is a translated subset.
-- Compute shaders, tessellation, writable SSBOs, image load/store,
-  `double`/`dvec`/`dmat`, and `subroutine` are rejected with explicit errors.
-- Read-only SSBO blocks are lowered to uniform blocks; atomic-counter limits
-  are spoofed for wined3d but atomic operations are not emulated.
-- `d3d12` is software Vulkan (lavapipe): compatibility, not performance.
-- Shim state is process-global / single-context and not thread-safe.
-- See [docs/COMPAT.md](docs/COMPAT.md) and
-  [docs/LIMITATIONS.md](docs/LIMITATIONS.md) for the full matrix.
+Profiles control the backend and environment settings, including:
+
+- `vblank_mode`
+- `mesa_glthread`
+- Shader cache size.
+- Version spoofing.
+- `lp_threads`.
+- Wine renderer selection.
+
+Available flavours:
+
+| profile | catnip |
+| --- | --- |
+| `faithful` | faithful catnip |
+| `balanced` | balanced catnip |
+| `performance` | default catnip |
+| `extreme` | extreme catnip |
+| `workstation` | professional-looking catnip |
+
+Custom profiles are merged with built-in defaults from:
+
+```
+share/neko/profiles/<name>.ini
+```
+
+Or through `NEKO_RENDER_PROFILES`.
+
+---
+
+## 8. different cats for different problems
+
+### `opengl` / `native`
+
+Native OpenGL. No shim.
+
+The GPU does whatever it normally does.
+
+### `gl45`
+
+Preloads `libneko_gl45.so`.
+
+This is where the actual OpenGL translation happens.
+
+### `llvmpipe`
+
+```sh
+LIBGL_ALWAYS_SOFTWARE=1
+```
+
+Mesa software rendering.
+
+Your CPU becomes the GPU.
+
+Your GPU gets a holiday.
+
+### `wine-opengl`
+
+An isolated Wine prefix using WineD3D/OpenGL.
+
+This backend strips the NekoRender shim.
+
+### `d3d12`
+
+Wine + vkd3d + lavapipe.
+
+Software-only compatibility.
+
+If you're expecting glorious gaming performance from Sandy Bridge software rendering, congratulations on your optimism.
+
+### `auto`
+
+Blender goes to `llvmpipe`.
+
+Everything else follows the selected profile's backend.
+
+### shader cache
+
+NekoRender keeps its shader cache under:
+
+```
+$XDG_CACHE_HOME/nekorender/shaders
+```
+
+The normal Mesa cache is left alone.
+
+Separate litter boxes.
+
+---
+
+## 9. poke the cat
+
+For curious creatures who want to run tests themselves:
+
+```sh
+./build.sh build
+./tests/run-tests.sh
+
+gl45est/run.sh
+
+tests/wine-smoke.sh /path/to/app.exe
+tests/nekosdk-integration.sh
+```
+
+The test directory covers context creation, shader translation, DSA operations, launcher behaviour, cache isolation and unsupported-feature rejection.
+
+`gl45est` refuses software rasterizers.
+
+No sneaking a CPU into a GPU test.
+
+An X display is required:
+
+```sh
+DISPLAY=:0
+```
+
+---
+
+## 10. assembling the cat
+
+```sh
+./build.sh build
+./build.sh test
+./build.sh dist
+```
+
+The build produces the shim, launcher, benchmark utility and test binaries.
+
+The C portion uses GCC with:
+
+```sh
+-march=sandybridge
+-mtune=sandybridge
+-O3
+```
+
+No `-ffast-math`.
+
+Optional experimental catnip:
+
+```sh
+--lto
+--pgo-gen
+--pgo-use
+```
+
+Meson/Ninja support exists too, if that's your kind of cat litter.
+
+### putting the cat somewhere
+
+```sh
+./install.sh
+sudo ./install.sh --system
+```
+
+User-local installation:
+
+```
+~/.local/share/nekosdk
+~/.local/bin/neko
+```
+
+System-wide installation:
+
+```
+/opt/nekosdk
+/usr/local/bin/neko
+```
+
+Custom prefixes and `--uninstall` are supported.
+
+### putting the cat in a Debian box
+
+```sh
+./build.sh dist
+```
+
+Produces:
+
+```
+dist/nekorender_0.1.0_amd64.deb
+```
+
+The package builder doesn't need root.
+
+Package installation scripts only manage the optional launcher symlink outside the installation prefix.
+
+### removing the cat
+
+```sh
+neko rollback -- app
+neko run --backend opengl -- app
+NEKO_GL45_DISABLE=1
+```
+
+Or uninstall the package.
+
+No system Mesa files need to be restored.
+
+The cat was never living there.
+
+---
+
+## 11. honest cat limits
+
+no.
+
+---
+
+## 12. frequently asked meows
+
+**Will this turn my HD 3000 into an RTX 5090?**
+
+no.
+
+**When will it be production-ready?**
+ eh, until my hd3000 work like rtx6000 pro blackwell
+**Why C and Go?**
+
+yes
+
+**Why does this exist?**
+
+Because buying a new GPU was apparently too reasonable.
+
+**meow?**
+
+meow.
+
+(ΦωΦ) gimme fish

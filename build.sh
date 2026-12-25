@@ -1,6 +1,5 @@
 #!/bin/sh
-# NekoRender build script — no meson required (meson.build is kept in sync).
-#
+
 # usage: ./build.sh [command] [--lto] [--pgo-gen] [--pgo-use]
 #   build     build shim + test + launcher into build/       (default)
 #   test      build then run tests/run-tests.sh

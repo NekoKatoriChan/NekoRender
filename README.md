@@ -1,126 +1,121 @@
 # NekoRender
 
-yup, what did you expect? :3
+yup, what did you expect?
 
-A little OpenGL 4.5 → 3.3 translation layer for old GPUs — the kind with an
-Intel HD Graphics 3000 and a dream. It fakes the GL 4.5 subset cats actually
-need on top of real GL 3.3 Core / GLSL 3.30, plus a launcher and a `.deb`.
+> [!WARNING]
+> NekoRender is NOT production-ready, and getting there will take a very, very, very, very, very, VERY long time.
+>
+> Please do not rush the cat. (ΦωΦ)
 
-Not a full GL 4.5 implementation. Shiny features it can't do (compute,
-tessellation, writable SSBOs, image load/store, ...) get rejected loudly with
-an explicit error instead of pretending.
+A graphics compatibility layer for ancient GPUs that refuse to retire.
 
-See [howitwork.md](howitwork.md) if you want to know how the cat works inside,
-or [docs/README.md](docs/README.md) for the full reference.
+See [howitwork.md](howitwork.md) if you want to know how the cat works inside.
 
-## Installation
+## installation
 
-in release sections, then:
+Grab the `.deb` from Releases, then:
 
 ```sh
 sudo apt install ./nekorender_0.1.0_amd64.deb
 ```
 
-or build from source and install it yourself:
+Or build from source and install it yourself:
 
 ```sh
-./install.sh              # user-local: ~/.local/share/nekosdk + ~/.local/bin/neko
-sudo ./install.sh --system # system: /opt/nekosdk + /usr/local/bin/neko
+./install.sh              # user-local
+sudo ./install.sh --system # system-wide
 ```
 
-Nothing is written to `/usr/lib`, `/etc/ld.so.conf.d` or Mesa config.
+
 Rollback = remove the package, or `neko rollback -- ./app`.
 
-## Build
+## build the cat
 
 ```sh
 git clone "https://github.com/NekoKatoriChan/NekoRender.git"
 cd NekoRender
-./build.sh build    # shim + tests + bench_gl + neko -> build/
-./build.sh test     # build + tests/run-tests.sh
-./build.sh dist     # reproducible .deb -> dist/
+
+./build.sh build
+./build.sh test
+./build.sh dist
 ```
 
-Requirements: Linux x86-64 (Debian 13/trixie tested), GCC, Go ≥ 1.21,
-`libGL`, `libX11`. Meson files are there too if that's your kind of cat litter.
+Things the cat needs:
 
-## What's inside
+- Linux x86-64 (Debian 13/trixie tested)
+- GCC
+- Go ≥ 1.21
+- `libGL`
+- `libX11`
 
-- `libneko_gl45.so` — `LD_PRELOAD` shim: downgrades 4.5 contexts to 3.3,
-  spoofs version/GLSL/extensions consistently, rewrites GLSL 450 → 330,
-  remaps `layout(binding=N)`, emulates the DSA subset native-first, and
-  rejects unsupported stuff loudly.
-- `neko` — static Go launcher: profiles, backends, isolated shader cache,
-  Wine prefixes, `doctor`, `rollback`, `bench`.
-- `tests/` — separate test folder (`run-tests.sh`, conformance test, Wine
-  smoke, NekoSDK integration).
-- `gl45est/` — 67-check hardware-only GL 4.5 sample/conformance program.
-- `packaging/` — Debian 13 `.deb` builder (`/opt/nekosdk`, no root needed).
-- `docs/` — compatibility matrix, benchmarks, limitations, Wine/NekoSDK notes.
+Meson files are there too, if that's your kind of cat litter.
 
-## Usage
+## what's inside the cat
+
+- `libneko_gl45.so` — `LD_PRELOAD` shim, GL context downgrading, GLSL rewriting, extension spoofing and native-first API emulation.
+- `neko` — static Go launcher with profiles, backends, isolated shader caches, Wine prefixes and other cat utilities.
+- `tests/` — things to poke the cat with.
+- `gl45est/` — hardware-only OpenGL testing.
+- `packaging/` — Debian package builder.
+
+## how to cat
 
 ```sh
 neko run --profile performance --backend gl45 -- ./app
-neko run --backend gl45 -- glxinfo -B        # "4.5 ... NekoRender (GL 3.3 translated)"
-neko run --backend opengl -- glxinfo -B      # real native 3.3 Core
-neko run --backend llvmpipe -- blender       # software GL 4.5 for Blender 4.x
+
+neko run --backend gl45 -- glxinfo -B
+neko run --backend opengl -- glxinfo -B
+neko run --backend llvmpipe -- blender
 neko run --profile extreme --backend d3d12 -- game.exe
+
 neko doctor
 neko profiles
 neko shader-cache clean
 neko bench --profiles faithful,performance --resolutions 1280x720
 ```
 
-### Backends
+### backends
 
-| backend | what it does |
+| backend | what the cat does |
 | --- | --- |
-| `auto` | Blender → `llvmpipe`; otherwise the profile's backend |
-| `opengl` / `native` | native GL 3.3 Core, no shim |
-| `gl45` | preload `libneko_gl45.so` (GL 4.5 → 3.3 translation) |
-| `llvmpipe` | Mesa software GL 4.5 (`LIBGL_ALWAYS_SOFTWARE=1`) |
-| `wine-opengl` | isolated Wine prefix, wined3d/OpenGL |
-| `d3d12` | Wine + vkd3d + lavapipe — software-only, not for FPS |
+| `auto` | Let the cat decide |
+| `opengl` / `native` | Native OpenGL, no shim |
+| `gl45` | GL 4.5 → 3.3 translation |
+| `llvmpipe` | Mesa software rendering |
+| `wine-opengl` | Isolated Wine prefix, WineD3D/OpenGL |
+| `d3d12` | Wine + vkd3d + lavapipe, software-only |
 
-### Profiles
+### profiles
 
-`faithful`, `balanced`, `performance` (default), `extreme`, `workstation`.
-Profiles are merged with `share/neko/profiles/<name>.ini` from the prefix
-(or `NEKO_RENDER_PROFILES`).
+Pick your preferred flavour of catnip.
 
-## Tests
+- `faithful`
+- `balanced`
+- `performance` (default)
+- `extreme`
+- `workstation`
 
-`tests/` is a separate directory with its own driver:
+Custom profiles live in `share/neko/profiles/<name>.ini` or wherever `NEKO_RENDER_PROFILES` points.
+
+## poke the cat
 
 ```sh
-./tests/run-tests.sh                    # after ./build.sh build
-gl45est/run.sh                          # 67-check hardware GL 4.5 sample
-tests/wine-smoke.sh /path/to/app.exe    # opt-in Wine smoke
-tests/nekosdk-integration.sh            # optional NekoSDK integration
+./build.sh test
+gl45est/run.sh
+tests/wine-smoke.sh /path/to/app.exe
+tests/nekosdk-integration.sh
 ```
 
-Latest run on HD 3000: **48 passed, 0 failed**, `gl45est` **67 checks PASS**.
+## limits
 
-## Documentation
+who cares tho, this ancient device won't magically turn into an RTX 5090.
 
-- [howitwork.md](howitwork.md) — how the shim, translator and launcher work
-- [docs/README.md](docs/README.md) — usage, install, rollback, env vars
-- [docs/COMPAT.md](docs/COMPAT.md) — compatibility matrix (pass/emulated/reject)
-- [docs/LIMITATIONS.md](docs/LIMITATIONS.md) — honest cat limits
-- [docs/BENCH.md](docs/BENCH.md) / [docs/BENCHMARKS.md](docs/BENCHMARKS.md)
-- [docs/WINED3D.md](docs/WINED3D.md) — Wine/D3D notes and verification scope
-- [docs/NECOSDK.md](docs/NECOSDK.md) — NekoSDK integration
-
-## Honest limits
-
-- Real hardware ceiling is GL 3.3 Core / GLSL 3.30; "4.5" is a translated
-  subset, not real GL 4.5.
-- Compute shaders, tessellation, writable SSBOs and image load/store are
-  rejected with explicit errors.
-- `d3d12` runs on software Vulkan (lavapipe): compatibility, not performance.
-- Shim state is process-global and assumes a single context.
+It's a translation layer, not cat magic.
 
 ## License
 
 MIT — see [LICENSE](LICENSE).
+
+## meow
+
+gimme fish

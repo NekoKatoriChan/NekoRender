@@ -1,6 +1,5 @@
 #!/bin/sh
-# NekoRender installer: build and install the shim, launcher, profiles,
-# bench_gl, header and docs.
+
 #
 #   ./install.sh                 user install (default, no root)
 #                                -> ${XDG_DATA_HOME:-$HOME/.local/share}/nekosdk
